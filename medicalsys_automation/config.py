@@ -22,7 +22,10 @@ STATUS_OPTIONS = [
 # - Se for string (ex.: "TESTE_"), a automação SÓ altera pacientes cujo nome comece com esse prefixo.
 #   Se qualquer outro paciente for encontrado na lista, a execução é abortada ANTES de alterar qualquer um.
 # - Para uso real em produção, defina: DEV_PREFIX = None
-DEV_PREFIX = "TESTE_"
+DEV_PREFIX = None
+
+# Fechar automaticamente abas extras abertas pelo sistema (ex.: ficha de presença/impressão ao confirmar)
+CLOSE_EXTRA_TABS = True
 
 # Limite de falhas consecutivas antes de interromper a execução automaticamente por segurança
 MAX_CONSECUTIVE_FAILURES = 3

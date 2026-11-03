@@ -9,7 +9,7 @@ Trata especificamente a confirmação de presença no modalConfirmar para o stat
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 from playwright.sync_api import Locator, Page
-from medicalsys_automation.config import DEFAULT_TIMEOUT_MS
+from medicalsys_automation.config import DEFAULT_TIMEOUT_MS, CLOSE_EXTRA_TABS
 
 
 @dataclass
@@ -101,21 +101,49 @@ def _wait_for_popover_ready(page: Page) -> bool:
         return False
 
 
+def _get_calendar_event_locator(page: Page, patient: PatientItem) -> Optional[Locator]:
+    """Localiza o card exato do evento no calendário pelo ID único do agendamento.
+    
+    Isso impede que pacientes com o mesmo nome (ou mesmo paciente com múltiplos procedimentos)
+    sejam confundidos entre si, garantindo que o clique abra o agendamento correto.
+    """
+    if patient.stable_id:
+        found = page.evaluate("""(id) => {
+            let matched = false;
+            $('.fc-event').each(function() {
+                const seg = $(this).data('fcSeg') || $(this).data('fc-seg');
+                if (seg && seg.event && (String(seg.event.id) === String(id) || String(seg.event._id) === String(id))) {
+                    this.setAttribute('data-patient-event-id', String(id));
+                    matched = true;
+                    return false;
+                }
+            });
+            return matched;
+        }""", patient.stable_id)
+        if found:
+            loc = page.locator(f"[data-patient-event-id='{patient.stable_id}']")
+            if loc.count() > 0:
+                return loc.first
+
+    # Fallback por texto do nome caso não localize por ID
+    event_loc = page.locator(".fc-event").filter(has_text=patient.name)
+    if event_loc.count() > 0:
+        return event_loc.first
+
+    return None
+
+
 def change_calendar_patient_status(page: Page, patient: PatientItem, target_status: str) -> bool:
-    """Altera o status de um agendamento na Agenda/Calendário, tratando a confirmação de presença."""
+    """Altera o status de um agendamento na Agenda/Calendário, tratando confirmação de presença e abas extras."""
     # 0. Limpeza total: fecha qualquer overlay aberto antes de iniciar
     _force_close_all_overlays(page)
 
-    # 1. Localiza o card do evento no calendário pelo nome do paciente
-    event_loc = page.locator(".fc-event").filter(has_text=patient.name)
-    if event_loc.count() == 0 and patient.stable_id:
-        event_loc = page.locator(f".fc-event:has-text('{patient.name[:15]}')")
-
-    if event_loc.count() == 0:
+    # 1. Localiza o card do evento no calendário pelo ID estável exclusivo (resolve homônimos/múltiplos exames)
+    target_event = _get_calendar_event_locator(page, patient)
+    if not target_event or target_event.count() == 0:
         return False
 
-    # Clica no evento para abrir o popover (sem scroll_into_view para não mover a página desnecessariamente)
-    target_event = event_loc.first
+    # Clica no evento específico para abrir o popover correspondente
     target_event.click()
 
     # 2. Aguarda o popover estar totalmente pronto (aberto + Select2 renderizado com conteúdo)
@@ -151,11 +179,30 @@ def change_calendar_patient_status(page: Page, patient: PatientItem, target_stat
     # 6. Tratamento especial: modal "CONFIRMAR PRESENÇA" (obrigatório para status Aguardando)
     if target_status.strip().lower() == "aguardando":
         try:
+            # Registra abas existentes antes de clicar para monitorar eventuais abas novas de impressão
+            context = page.context
+            existing_pages = set(context.pages)
+
             btn_confirmar = page.locator("#btn-confirma-presenca")
             btn_confirmar.wait_for(state="visible", timeout=DEFAULT_TIMEOUT_MS)
             btn_confirmar.click()
+
             # Aguarda o modal sumir
             page.wait_for_selector(".modal.in", state="hidden", timeout=DEFAULT_TIMEOUT_MS)
+
+            # Detecta se o sistema abriu nova aba de ficha/impressão
+            page.wait_for_timeout(600)
+            new_pages = [p for p in context.pages if p not in existing_pages]
+            for extra_page in new_pages:
+                if CLOSE_EXTRA_TABS:
+                    try:
+                        extra_page.close()
+                    except Exception:
+                        pass
+
+            # Garante que a aba da agenda continue no foco ativo
+            page.bring_to_front()
+
         except Exception:
             _force_close_all_overlays(page)
             return False
