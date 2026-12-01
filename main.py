@@ -58,3 +58,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+#TODO: a feature foi add, mas agora o programa demora para fechar a aba
+#Todo: Add uma feature para pacientes no status de "FINALIZADO" seja ignorados.

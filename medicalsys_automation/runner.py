@@ -5,7 +5,7 @@ import sys
 from collections import Counter
 from typing import Dict, List, Tuple
 from playwright.sync_api import Page
-from medicalsys_automation.config import DEV_PREFIX, MAX_CONSECUTIVE_FAILURES
+from medicalsys_automation.config import DEV_PREFIX, IGNORE_FINALIZED, MAX_CONSECUTIVE_FAILURES
 from medicalsys_automation.pages import PatientItem, change_patient_status, read_all_patients
 
 
@@ -61,10 +61,19 @@ def mark_unregistered_patients(patients: List[PatientItem], target_status: str) 
                 p.review_reason = f"Paciente provisório (não cadastrado) - requer cadastro prévio para status '{target_status}'"
 
 
+def _is_finalized_ignored(patient: PatientItem, target_status: str) -> bool:
+    """Retorna True se o paciente deve ser ignorado por já estar Finalizado."""
+    if not IGNORE_FINALIZED:
+        return False
+    current = patient.current_status.strip().lower()
+    return current == "finalizado" and current != target_status.strip().lower()
+
+
 def show_preview_and_confirm(patients: List[PatientItem], target_status: str) -> bool:
     """Exibe prévia detalhada com contagens e solicita confirmação estrita ('sim')."""
     total = len(patients)
     status_counts = Counter(p.current_status for p in patients)
+    target_lower = target_status.strip().lower()
 
     print("\n" + "=" * 78)
     print("                              PRÉVIA DA OPERAÇÃO")
@@ -75,11 +84,19 @@ def show_preview_and_confirm(patients: List[PatientItem], target_status: str) ->
     for status, count in status_counts.items():
         print(f"  - {status}: {count} paciente(s)")
 
-    already_target = status_counts.get(target_status, 0)
-    manual_pre_marked = sum(1 for p in patients if p.manual_review and p.current_status != target_status)
-    candidates = total - already_target - manual_pre_marked
+    already_target = sum(1 for p in patients if p.current_status.strip().lower() == target_lower)
+    ignored_finalized = sum(1 for p in patients if _is_finalized_ignored(p, target_status))
+    manual_pre_marked = sum(
+        1 for p in patients
+        if p.manual_review
+        and p.current_status.strip().lower() != target_lower
+        and not _is_finalized_ignored(p, target_status)
+    )
+    candidates = total - already_target - ignored_finalized - manual_pre_marked
 
     print(f"\nPacientes que já estão no status de destino (serão ignorados)   : {already_target}")
+    if ignored_finalized > 0:
+        print(f"Pacientes já 'Finalizado' (ignorados via IGNORE_FINALIZED)      : {ignored_finalized}")
     if manual_pre_marked > 0:
         print(f"Pacientes com pendência (não cadastrados / duplicados)          : {manual_pre_marked}")
     print(f"Pacientes aptos para alteração imediata                         : {max(0, candidates)}")
@@ -98,6 +115,7 @@ def print_final_report(
     target_status: str,
     altered: List[str],
     already_correct: List[str],
+    ignored_finalized: List[str],
     failed: List[str],
     manual_review: List[Tuple[str, str]],
     interrupted: bool = False,
@@ -112,6 +130,8 @@ def print_final_report(
     print(f"Total de registros processados   : {total}")
     print(f"Alterados com sucesso            : {len(altered)}")
     print(f"Já estavam corretos (ignorados)  : {len(already_correct)}")
+    if ignored_finalized:
+        print(f"Já finalizados (ignorados)       : {len(ignored_finalized)}")
     print(f"Falhas na alteração              : {len(failed)}")
     print(f"Revisar manualmente              : {len(manual_review)}")
     print("-" * 78)
@@ -120,6 +140,8 @@ def print_final_report(
         print(f"Identificadores Alterados        : {', '.join(altered)}")
     if already_correct:
         print(f"Identificadores Já Corretos      : {', '.join(already_correct)}")
+    if ignored_finalized:
+        print(f"Identificadores Finalizados      : {', '.join(ignored_finalized)}")
     if failed:
         print(f"Identificadores com Falha        : {', '.join(failed)}")
     if manual_review:
@@ -173,6 +195,7 @@ def run_status_update(page: Page, target_status: str) -> None:
 
     altered: List[str] = []
     already_correct: List[str] = []
+    ignored_finalized: List[str] = []
     failed: List[str] = []
     manual_review: List[Tuple[str, str]] = []
 
@@ -189,17 +212,24 @@ def run_status_update(page: Page, target_status: str) -> None:
 
             total_processed += 1
 
-            # Caso o paciente tenha sido previamente marcado para revisão manual
-            if p.manual_review:
-                print(f"[{p.anon_id}] Marcado para REVISÃO MANUAL ({p.review_reason}). Pulando...")
-                manual_review.append((p.anon_id, p.review_reason))
-                continue
-
             # Se já estiver com o status desejado
             if p.current_status.strip().upper() == target_status.strip().upper():
                 print(f"[{p.anon_id}] Status já é '{target_status}'. Pulando...")
                 already_correct.append(p.anon_id)
                 consecutive_failures = 0
+                continue
+
+            # Ignora pacientes já finalizados quando IGNORE_FINALIZED estiver habilitado
+            if _is_finalized_ignored(p, target_status):
+                print(f"[{p.anon_id}] Status já é 'Finalizado' (IGNORE_FINALIZED=True). Pulando...")
+                ignored_finalized.append(p.anon_id)
+                consecutive_failures = 0
+                continue
+
+            # Caso o paciente tenha sido previamente marcado para revisão manual
+            if p.manual_review:
+                print(f"[{p.anon_id}] Marcado para REVISÃO MANUAL ({p.review_reason}). Pulando...")
+                manual_review.append((p.anon_id, p.review_reason))
                 continue
 
             # Executa a alteração do status
@@ -234,6 +264,7 @@ def run_status_update(page: Page, target_status: str) -> None:
             target_status=target_status,
             altered=altered,
             already_correct=already_correct,
+            ignored_finalized=ignored_finalized,
             failed=failed,
             manual_review=manual_review,
             interrupted=stop_requested,

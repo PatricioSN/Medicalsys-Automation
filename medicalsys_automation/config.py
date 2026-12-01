@@ -27,6 +27,9 @@ DEV_PREFIX = None
 # Fechar automaticamente abas extras abertas pelo sistema (ex.: ficha de presença/impressão ao confirmar)
 CLOSE_EXTRA_TABS = True
 
+# Ignorar pacientes cujo status atual já seja "Finalizado" (True = ignora sem acusar erro; False = tenta alterar)
+IGNORE_FINALIZED = True
+
 # Limite de falhas consecutivas antes de interromper a execução automaticamente por segurança
 MAX_CONSECUTIVE_FAILURES = 3
 
