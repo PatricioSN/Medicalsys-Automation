@@ -1,14 +1,14 @@
 """Ponto de entrada e orquestração da automação do Medicalsys."""
 
-import sys
+from typing import Optional
 from playwright.sync_api import sync_playwright
 from medicalsys_automation.browser import connect_browser
-from medicalsys_automation.config import STATUS_OPTIONS
+from medicalsys_automation.config import CDP_PORT, STATUS_OPTIONS
 from medicalsys_automation.runner import run_status_update
 
 
-def display_status_menu() -> str:
-    """Exibe o menu numerado com os status configurados e retorna a opção escolhida."""
+def display_status_menu() -> Optional[str]:
+    """Exibe o menu numerado com os status configurados e retorna a opção escolhida (ou None para sair)."""
     print("\n" + "=" * 50)
     print("      ESCOLHA O STATUS DE DESTINO DESEJADO")
     print("=" * 50)
@@ -18,10 +18,15 @@ def display_status_menu() -> str:
     print("=" * 50)
 
     while True:
-        choice = input(f"\nDigite o número da opção desejada (1 a {len(STATUS_OPTIONS)}): ").strip()
+        try:
+            choice = input(f"\nDigite o número da opção desejada (1 a {len(STATUS_OPTIONS)}): ").strip()
+        except (KeyboardInterrupt, EOFError):
+            print("\nExecução encerrada.")
+            return None
+
         if choice == "0":
             print("\nExecução encerrada.")
-            sys.exit(0)
+            return None
 
         if choice.isdigit():
             num = int(choice)
@@ -39,25 +44,25 @@ def main() -> None:
     print("        AUTOMAÇÃO DE STATUS - SISTEMA MEDICALSYS")
     print("#" * 60)
 
-    with sync_playwright() as playwright:
-        print("\nConectando ao navegador via CDP (porta 9222)...")
-        browser, page = connect_browser(playwright)
+    try:
+        with sync_playwright() as playwright:
+            print(f"\nConectando ao navegador via CDP (porta {CDP_PORT})...")
+            browser, page = connect_browser(playwright)
 
-        if not browser or not page:
-            # browser.py já exibiu as orientações detalhadas de inicialização
-            return
+            if not browser or not page:
+                # browser.py já exibiu as orientações detalhadas de inicialização
+                return
 
-        print("Conectado com sucesso à aba do Medicalsys!")
+            print("Conectado com sucesso à aba do Medicalsys!")
 
-        # Menu de seleção de status
-        target_status = display_status_menu()
+            target_status = display_status_menu()
+            if not target_status:
+                return
 
-        # Inicia a prévia, confirmação e execução da automação
-        run_status_update(page, target_status)
+            run_status_update(page, target_status)
+    except KeyboardInterrupt:
+        print("\nExecução encerrada pelo usuário.")
 
 
 if __name__ == "__main__":
     main()
-
-#TODO: a feature foi add, mas agora o programa demora para fechar a aba
-#Todo: Add uma feature para pacientes no status de "FINALIZADO" seja ignorados.

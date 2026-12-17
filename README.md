@@ -32,8 +32,9 @@ python -m venv .venv
 
 ```powershell
 pip install -r requirements.txt
-playwright install chromium
 ```
+
+> **Nota:** não é necessário executar `playwright install chromium`, pois o script conecta diretamente ao Chrome, Brave ou Edge já instalado no computador via CDP.
 
 ---
 
@@ -86,11 +87,14 @@ O script irá:
 
 | Variável | Descrição | Padrão |
 |---|---|---|
-| `DEV_PREFIX` | Se definido (ex.: `"TESTE_"`), a automação **só opera em pacientes cujo nome comece com esse prefixo**. Para produção real, defina como `None`. | `"TESTE_"` |
+| `DEV_PREFIX` | Se definido (ex.: `"TESTE_"`), a automação **só opera em pacientes cujo nome comece com esse prefixo**. Para produção real, defina como `None`. | `None` |
+| `CLOSE_EXTRA_TABS` | Fecha automaticamente abas extras abertas pelo sistema (ex.: ficha de presença/impressão ao confirmar). | `True` |
+| `IGNORE_FINALIZED` | Ignora pacientes cujo status atual já seja `"Finalizado"` sem acusar erro. | `True` |
 | `MAX_CONSECUTIVE_FAILURES` | Número de falhas consecutivas que aciona parada de emergência. | `3` |
 | `DEFAULT_TIMEOUT_MS` | Timeout padrão para ações do Playwright (ms). | `10000` |
+| `CDP_CONNECT_TIMEOUT_MS` | Timeout para conectar ao navegador via CDP (ms). | `5000` |
 
-> **Importante:** antes do primeiro uso em produção, certifique-se de definir `DEV_PREFIX = None` em `medicalsys_automation/config.py`.
+> **Importante:** para testes ou homologação, defina `DEV_PREFIX = "TESTE_"` em `medicalsys_automation/config.py` antes de rodar o script.
 
 ---
 

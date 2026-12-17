@@ -3,10 +3,26 @@
 import signal
 import sys
 from collections import Counter
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 from playwright.sync_api import Page
 from medicalsys_automation.config import DEV_PREFIX, IGNORE_FINALIZED, MAX_CONSECUTIVE_FAILURES
-from medicalsys_automation.pages import PatientItem, change_patient_status, read_all_patients
+from medicalsys_automation.pages import (
+    ChangeResult,
+    PatientItem,
+    change_patient_status,
+    is_calendar_view,
+    normalize_text,
+    read_all_patients,
+)
+
+
+def _append_review_reason(patient: PatientItem, reason: str) -> None:
+    """Marca paciente para revisão manual preservando motivos anteriores."""
+    patient.manual_review = True
+    if not patient.review_reason:
+        patient.review_reason = reason
+    elif reason not in patient.review_reason:
+        patient.review_reason = f"{patient.review_reason}; {reason}"
 
 
 def check_dev_safety(patients: List[PatientItem]) -> bool:
@@ -18,8 +34,8 @@ def check_dev_safety(patients: List[PatientItem]) -> bool:
     if not DEV_PREFIX:
         return True
 
-    prefix = DEV_PREFIX.strip().upper()
-    non_matching = [p for p in patients if not p.name.strip().upper().startswith(prefix)]
+    prefix = normalize_text(DEV_PREFIX)
+    non_matching = [p for p in patients if not normalize_text(p.name).startswith(prefix)]
 
     if non_matching:
         print("\n" + "=" * 78)
@@ -42,38 +58,39 @@ def mark_duplicate_names(patients: List[PatientItem]) -> None:
 
     Nomes repetidos sem ID estável são marcados preventivamente para revisão manual.
     """
-    counts = Counter(p.name.strip().upper() for p in patients)
+    counts = Counter(normalize_text(p.name) for p in patients)
 
     for p in patients:
-        norm_name = p.name.strip().upper()
+        norm_name = normalize_text(p.name)
         if not p.stable_id and counts[norm_name] > 1:
-            p.manual_review = True
-            p.review_reason = "Nome duplicado na lista sem identificador estável único"
+            _append_review_reason(p, "Nome duplicado na lista sem identificador estável único")
 
 
 def mark_unregistered_patients(patients: List[PatientItem], target_status: str) -> None:
     """Identifica pacientes provisórios (não cadastrados) para status que exigem cadastro."""
-    # O Medicalsys exige cadastro prévio para definir Aguardando ou Finalizado
-    if target_status.strip().lower() in ["aguardando", "finalizado"]:
+    if normalize_text(target_status) in {"aguardando", "finalizado"}:
         for p in patients:
-            if "não cadastrado" in p.name.lower() or "nao cadastrado" in p.name.lower():
-                p.manual_review = True
-                p.review_reason = f"Paciente provisório (não cadastrado) - requer cadastro prévio para status '{target_status}'"
+            norm_name = normalize_text(p.name)
+            if "não cadastrado" in norm_name or "nao cadastrado" in norm_name:
+                _append_review_reason(
+                    p,
+                    f"Paciente provisório (não cadastrado) - requer cadastro prévio para status '{target_status}'",
+                )
 
 
 def _is_finalized_ignored(patient: PatientItem, target_status: str) -> bool:
     """Retorna True se o paciente deve ser ignorado por já estar Finalizado."""
     if not IGNORE_FINALIZED:
         return False
-    current = patient.current_status.strip().lower()
-    return current == "finalizado" and current != target_status.strip().lower()
+    current = normalize_text(patient.current_status)
+    return current == "finalizado" and current != normalize_text(target_status)
 
 
 def show_preview_and_confirm(patients: List[PatientItem], target_status: str) -> bool:
     """Exibe prévia detalhada com contagens e solicita confirmação estrita ('sim')."""
     total = len(patients)
     status_counts = Counter(p.current_status for p in patients)
-    target_lower = target_status.strip().lower()
+    target_norm = normalize_text(target_status)
 
     print("\n" + "=" * 78)
     print("                              PRÉVIA DA OPERAÇÃO")
@@ -84,12 +101,12 @@ def show_preview_and_confirm(patients: List[PatientItem], target_status: str) ->
     for status, count in status_counts.items():
         print(f"  - {status}: {count} paciente(s)")
 
-    already_target = sum(1 for p in patients if p.current_status.strip().lower() == target_lower)
+    already_target = sum(1 for p in patients if normalize_text(p.current_status) == target_norm)
     ignored_finalized = sum(1 for p in patients if _is_finalized_ignored(p, target_status))
     manual_pre_marked = sum(
         1 for p in patients
         if p.manual_review
-        and p.current_status.strip().lower() != target_lower
+        and normalize_text(p.current_status) != target_norm
         and not _is_finalized_ignored(p, target_status)
     )
     candidates = total - already_target - ignored_finalized - manual_pre_marked
@@ -102,7 +119,12 @@ def show_preview_and_confirm(patients: List[PatientItem], target_status: str) ->
     print(f"Pacientes aptos para alteração imediata                         : {max(0, candidates)}")
     print("=" * 78)
 
-    resposta = input("\nDigite 'sim' para confirmar e iniciar a alteração (qualquer outra resposta cancela): ")
+    try:
+        resposta = input("\nDigite 'sim' para confirmar e iniciar a alteração (qualquer outra resposta cancela): ")
+    except (KeyboardInterrupt, EOFError):
+        print("\n[CANCELADO] Operação cancelada pelo usuário. Nenhuma alteração foi efetuada.\n")
+        return False
+
     if resposta.strip().lower() != "sim":
         print("\n[CANCELADO] Operação cancelada pelo usuário. Nenhuma alteração foi efetuada.\n")
         return False
@@ -116,11 +138,11 @@ def print_final_report(
     altered: List[str],
     already_correct: List[str],
     ignored_finalized: List[str],
-    failed: List[str],
+    failed: List[Tuple[str, str]],
     manual_review: List[Tuple[str, str]],
     interrupted: bool = False,
 ) -> None:
-    """Exibe o relatório final ou parcial utilizando estritamente anon_ids (P01, P02...)."""
+    """Exibe o relatório final ou parcial utilizando estritamente identificadores sem PII."""
     header_title = "RELATÓRIO PARCIAL (INTERROMPIDO)" if interrupted else "RELATÓRIO FINAL DA OPERAÇÃO"
 
     print("\n" + "=" * 78)
@@ -132,8 +154,8 @@ def print_final_report(
     print(f"Já estavam corretos (ignorados)  : {len(already_correct)}")
     if ignored_finalized:
         print(f"Já finalizados (ignorados)       : {len(ignored_finalized)}")
+    print(f"Pulados para revisão prévia      : {len(manual_review)}")
     print(f"Falhas na alteração              : {len(failed)}")
-    print(f"Revisar manualmente              : {len(manual_review)}")
     print("-" * 78)
 
     if altered:
@@ -142,12 +164,14 @@ def print_final_report(
         print(f"Identificadores Já Corretos      : {', '.join(already_correct)}")
     if ignored_finalized:
         print(f"Identificadores Finalizados      : {', '.join(ignored_finalized)}")
-    if failed:
-        print(f"Identificadores com Falha        : {', '.join(failed)}")
     if manual_review:
-        print("Identificadores para Revisão Manual:")
-        for anon_id, reason in manual_review:
-            print(f"  - [{anon_id}]: {reason}")
+        print("Pulados para Revisão Manual (pré-checagem):")
+        for tag, reason in manual_review:
+            print(f"  - [{tag}]: {reason}")
+    if failed:
+        print("Falhas na Alteração (revisar manualmente):")
+        for tag, reason in failed:
+            print(f"  - [{tag}]: {reason}")
 
     print("=" * 78 + "\n")
 
@@ -156,9 +180,10 @@ def run_status_update(page: Page, target_status: str) -> None:
     """Loop principal de alteração de status com tratamento de interrupção e verificação."""
     print("\nLendo registros de pacientes na interface do Medicalsys...")
     try:
-        patients = read_all_patients(page)
+        calendar_view = is_calendar_view(page)
+        patients = read_all_patients(page, calendar_view=calendar_view)
     except Exception as e:
-        print(f"\n[ERRO] Falha ao ler registros: {e}")
+        print(f"\n[ERRO] Falha ao ler registros: {type(e).__name__}: {e}")
         return
 
     if not patients:
@@ -196,11 +221,12 @@ def run_status_update(page: Page, target_status: str) -> None:
     altered: List[str] = []
     already_correct: List[str] = []
     ignored_finalized: List[str] = []
-    failed: List[str] = []
+    failed: List[Tuple[str, str]] = []
     manual_review: List[Tuple[str, str]] = []
 
     consecutive_failures = 0
     total_processed = 0
+    target_norm = normalize_text(target_status)
 
     print("\nIniciando processamento seguro dos pacientes...\n")
 
@@ -211,44 +237,58 @@ def run_status_update(page: Page, target_status: str) -> None:
                 break
 
             total_processed += 1
+            tag = p.display_tag
 
             # Se já estiver com o status desejado
-            if p.current_status.strip().upper() == target_status.strip().upper():
-                print(f"[{p.anon_id}] Status já é '{target_status}'. Pulando...")
-                already_correct.append(p.anon_id)
-                consecutive_failures = 0
+            if normalize_text(p.current_status) == target_norm:
+                print(f"[{tag}] Status já é '{target_status}'. Pulando...")
+                already_correct.append(tag)
                 continue
 
             # Ignora pacientes já finalizados quando IGNORE_FINALIZED estiver habilitado
             if _is_finalized_ignored(p, target_status):
-                print(f"[{p.anon_id}] Status já é 'Finalizado' (IGNORE_FINALIZED=True). Pulando...")
-                ignored_finalized.append(p.anon_id)
-                consecutive_failures = 0
+                print(f"[{tag}] Status já é 'Finalizado' (IGNORE_FINALIZED=True). Pulando...")
+                ignored_finalized.append(tag)
                 continue
 
             # Caso o paciente tenha sido previamente marcado para revisão manual
             if p.manual_review:
-                print(f"[{p.anon_id}] Marcado para REVISÃO MANUAL ({p.review_reason}). Pulando...")
-                manual_review.append((p.anon_id, p.review_reason))
+                print(f"[{tag}] Marcado para REVISÃO MANUAL ({p.review_reason}). Pulando...")
+                manual_review.append((tag, p.review_reason))
                 continue
 
             # Executa a alteração do status
-            print(f"[{p.anon_id}] Alterando status de '{p.current_status}' para '{target_status}'...")
-            success = False
+            print(f"[{tag}] Alterando status de '{p.current_status}' para '{target_status}'...")
             try:
-                success = change_patient_status(page, p, target_status)
+                result = change_patient_status(page, p, target_status, calendar_view=calendar_view)
             except Exception as err:
-                success = False
+                is_closed = False
+                try:
+                    is_closed = page.is_closed()
+                except Exception:
+                    is_closed = True
+                result = ChangeResult(
+                    success=False,
+                    reason=f"Erro inesperado ({type(err).__name__})",
+                    fatal=is_closed,
+                )
 
-            if success:
-                print(f"[{p.anon_id}] Sucesso: alterado e persistência confirmada.")
-                altered.append(p.anon_id)
+            if result.success:
+                print(f"[{tag}] Sucesso: alterado e persistência confirmada.")
+                altered.append(tag)
                 consecutive_failures = 0
             else:
-                print(f"[{p.anon_id}] AVISO: Não foi possível confirmar a alteração. Marcado para revisão manual.")
-                manual_review.append((p.anon_id, "Falha ao alterar ou persistir status na interface"))
-                failed.append(p.anon_id)
+                reason = result.reason or "Falha ao alterar ou persistir status na interface"
+                print(f"[{tag}] AVISO: {reason}.")
+                failed.append((tag, reason))
                 consecutive_failures += 1
+
+                if result.fatal:
+                    print("\n" + "!" * 78)
+                    print(" [PARADA DE EMERGÊNCIA] CONEXÃO COM A ABA DO NAVEGADOR PERDIDA")
+                    print(" A execução foi interrompida imediatamente.")
+                    print("!" * 78 + "\n")
+                    break
 
                 if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
                     print("\n" + "!" * 78)

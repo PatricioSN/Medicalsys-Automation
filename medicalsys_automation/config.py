@@ -4,6 +4,9 @@
 CDP_PORT = 9222
 CDP_URL = f"http://localhost:{CDP_PORT}"
 
+# Timeout em milissegundos para conectar ao navegador via CDP
+CDP_CONNECT_TIMEOUT_MS = 5000
+
 # Trecho da URL usado para identificar a aba do Medicalsys no navegador
 URL_SUBSTRING = "medicalsys.com.br"
 
