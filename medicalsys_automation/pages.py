@@ -211,9 +211,15 @@ def _get_calendar_event_locator(page: Page, patient: PatientItem) -> Optional[Lo
     return None
 
 
-def _close_extra_pages(context: BrowserContext, existing_pages: Set[Page], main_page: Page) -> int:
+def _close_extra_pages(
+    context: BrowserContext,
+    existing_pages: Set[Page],
+    main_page: Page,
+    close_extra_tabs: Optional[bool] = None,
+) -> int:
     """Fecha imediatamente quaisquer abas novas abertas fora do conjunto inicial."""
-    if not CLOSE_EXTRA_TABS:
+    should_close = CLOSE_EXTRA_TABS if close_extra_tabs is None else close_extra_tabs
+    if not should_close:
         return 0
 
     closed = 0
@@ -235,8 +241,13 @@ def _close_extra_pages(context: BrowserContext, existing_pages: Set[Page], main_
     return closed
 
 
-def _confirm_presence_and_close_tabs(page: Page) -> ChangeResult:
+def _confirm_presence_and_close_tabs(
+    page: Page,
+    close_extra_tabs: Optional[bool] = None,
+    timeout_ms: int = DEFAULT_TIMEOUT_MS,
+) -> ChangeResult:
     """Confirma presença no modal #btn-confirma-presenca e fecha abas extras de forma reativa."""
+    should_close = CLOSE_EXTRA_TABS if close_extra_tabs is None else close_extra_tabs
     context = page.context
     existing_pages: Set[Page] = set(context.pages)
     captured_pages: List[Page] = []
@@ -244,24 +255,24 @@ def _confirm_presence_and_close_tabs(page: Page) -> ChangeResult:
     def _on_new_page(new_page: Page) -> None:
         captured_pages.append(new_page)
 
-    if CLOSE_EXTRA_TABS:
+    if should_close:
         context.on("page", _on_new_page)
 
     try:
         btn_confirmar = page.locator("#btn-confirma-presenca")
-        btn_confirmar.wait_for(state="visible", timeout=DEFAULT_TIMEOUT_MS)
+        btn_confirmar.wait_for(state="visible", timeout=timeout_ms)
         btn_confirmar.click()
 
         # Monitora simultaneamente o surgimento da aba extra e o fechamento do modal.
         # Isso fecha a aba assim que ela abre (sem esperar 600ms fixos ou throttling em segundo plano).
-        deadline = time.monotonic() + (DEFAULT_TIMEOUT_MS / 1000.0)
+        deadline = time.monotonic() + (timeout_ms / 1000.0)
         closed_tabs = 0
         modal_hidden = False
 
         while time.monotonic() < deadline:
-            if CLOSE_EXTRA_TABS and (captured_pages or len(context.pages) > len(existing_pages)):
+            if should_close and (captured_pages or len(context.pages) > len(existing_pages)):
                 captured_pages.clear()
-                closed_tabs += _close_extra_pages(context, existing_pages, page)
+                closed_tabs += _close_extra_pages(context, existing_pages, page, close_extra_tabs=should_close)
 
             try:
                 modal_visible = page.locator(".modal.in").is_visible()
@@ -278,18 +289,18 @@ def _confirm_presence_and_close_tabs(page: Page) -> ChangeResult:
             return ChangeResult(False, "Modal de confirmação de presença não fechou dentro do tempo limite")
 
         # Se nenhuma aba extra abriu ainda, aguarda brevemente de forma reativa (quebra assim que fechar)
-        if CLOSE_EXTRA_TABS and closed_tabs == 0:
+        if should_close and closed_tabs == 0:
             grace_deadline = time.monotonic() + 0.45
             while time.monotonic() < grace_deadline:
                 if captured_pages or len(context.pages) > len(existing_pages):
                     captured_pages.clear()
-                    closed_tabs += _close_extra_pages(context, existing_pages, page)
+                    closed_tabs += _close_extra_pages(context, existing_pages, page, close_extra_tabs=should_close)
                     if closed_tabs > 0:
                         break
                 page.wait_for_timeout(50)
 
-        if CLOSE_EXTRA_TABS:
-            _close_extra_pages(context, existing_pages, page)
+        if should_close:
+            _close_extra_pages(context, existing_pages, page, close_extra_tabs=should_close)
 
         try:
             page.bring_to_front()
@@ -300,7 +311,7 @@ def _confirm_presence_and_close_tabs(page: Page) -> ChangeResult:
     except Exception as exc:
         return ChangeResult(False, f"Erro ao confirmar presença ({type(exc).__name__})")
     finally:
-        if CLOSE_EXTRA_TABS:
+        if should_close:
             try:
                 context.remove_listener("page", _on_new_page)
             except Exception:
@@ -342,7 +353,13 @@ def _verify_calendar_persistence(page: Page, patient: PatientItem, target_status
             return False
 
 
-def change_calendar_patient_status(page: Page, patient: PatientItem, target_status: str) -> ChangeResult:
+def change_calendar_patient_status(
+    page: Page,
+    patient: PatientItem,
+    target_status: str,
+    close_extra_tabs: Optional[bool] = None,
+    timeout_ms: int = DEFAULT_TIMEOUT_MS,
+) -> ChangeResult:
     """Altera o status de um agendamento na Agenda/Calendário, tratando confirmação de presença e abas extras."""
     # 0. Limpeza de overlays apenas se houver algo aberto
     _force_close_all_overlays(page)
@@ -391,7 +408,11 @@ def change_calendar_patient_status(page: Page, patient: PatientItem, target_stat
 
     # 6. Tratamento especial: modal "CONFIRMAR PRESENÇA" (obrigatório para status Aguardando)
     if normalized_target == "aguardando":
-        confirm_res = _confirm_presence_and_close_tabs(page)
+        confirm_res = _confirm_presence_and_close_tabs(
+            page,
+            close_extra_tabs=close_extra_tabs,
+            timeout_ms=timeout_ms,
+        )
         if not confirm_res.success:
             _force_close_all_overlays(page)
             return confirm_res
@@ -671,6 +692,8 @@ def change_patient_status(
     patient: PatientItem,
     target_status: str,
     calendar_view: Optional[bool] = None,
+    close_extra_tabs: Optional[bool] = None,
+    timeout_ms: int = DEFAULT_TIMEOUT_MS,
 ) -> ChangeResult:
     """Ponto de entrada unificado para alteração do status de um paciente."""
     if page.is_closed():
@@ -678,5 +701,11 @@ def change_patient_status(
 
     use_calendar = is_calendar_view(page) if calendar_view is None else calendar_view
     if use_calendar:
-        return change_calendar_patient_status(page, patient, target_status)
+        return change_calendar_patient_status(
+            page,
+            patient,
+            target_status,
+            close_extra_tabs=close_extra_tabs,
+            timeout_ms=timeout_ms,
+        )
     return change_table_patient_status(page, patient, target_status)

@@ -237,3 +237,6 @@ __marimo__/
 .env*
 logs/
 reports/
+settings.json
+remote_control.json
+*.local.json

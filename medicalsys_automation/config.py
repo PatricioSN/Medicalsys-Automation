@@ -1,13 +1,17 @@
-"""Configurações globais da automação do Medicalsys."""
+"""Configurações globais e valores padrão da automação do Medicalsys."""
 
-# Porta e endereço do Chrome DevTools Protocol (CDP)
+# Versão atual do aplicativo (usada pelo verificador de atualização e controle remoto)
+APP_VERSION = "1.1.0"
+
+# Porta e endereço padrão do Chrome DevTools Protocol (CDP)
 CDP_PORT = 9222
 CDP_URL = f"http://localhost:{CDP_PORT}"
 
 # Timeout em milissegundos para conectar ao navegador via CDP
 CDP_CONNECT_TIMEOUT_MS = 5000
 
-# Trecho da URL usado para identificar a aba do Medicalsys no navegador
+# URL padrão do sistema Medicalsys e trecho usado para localizar a aba aberta
+MEDICALSYS_URL = "https://www.medicalsys.com.br"
 URL_SUBSTRING = "medicalsys.com.br"
 
 # Lista oficial dos 7 status disponíveis no Medicalsys (texto exato exibido no site)
@@ -19,6 +23,22 @@ STATUS_OPTIONS = [
     "Finalizado",
     "Remarcado",
     "Cancelado",
+]
+
+# Padrões operacionais do hospital para inserção/cadastro de pacientes (editáveis nas configurações locais)
+DEFAULT_SERVICE_TYPE = "SUSJP"
+DEFAULT_PHONE = "11111111111"
+DEFAULT_INSURANCE_EXPIRY = "30/03/2030"
+DEFAULT_PROCEDURE_OPTIONS = [
+    "OCI",
+    "TONOMETRIA",
+    "CONSULTA",
+    "MAPEAMENTO DE RETINA",
+    "CAMPO VISUAL",
+    "BIOMICROSCOPIA",
+    "TOPOGRAFIA",
+    "PAQUIMETRIA",
+    "CAPSOLOTOMIA",
 ]
 
 # Trava de segurança para desenvolvimento e homologação:

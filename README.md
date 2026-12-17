@@ -1,25 +1,25 @@
 # Medicalsys-Automation
 
-Automatiza a alteração em massa de status de pacientes no sistema Medicalsys, via interface web, utilizando **Python** e **Playwright** (CDP).
+Assistente de automação para o sistema Medicalsys, utilizando **Python**, **Playwright (CDP)** e **Interface Gráfica (CustomTkinter)**, com suporte a **atualização remota** e **controle remoto de acesso (botão vermelho)** via repositório privado no GitHub.
 
 ---
 
 ## Como funciona
 
-O script conecta-se a um navegador Chromium já aberto (via Chrome DevTools Protocol), localiza a aba do Medicalsys, lê todos os pacientes da tela atual e altera o status de cada um para o destino escolhido. Nenhum dado é digitado às cegas — há uma **prévia com contagens** antes de qualquer alteração.
+O assistente abre (ou conecta-se a) um navegador Chromium via Chrome DevTools Protocol, localiza a aba do Medicalsys, lê os pacientes da tela atual, exibe uma **prévia detalhada com contagens** e executa a alteração de status com confirmação de persistência e proteção de privacidade (LGPD — sem nomes ou CPF nos logs).
 
 ---
 
 ## Pré-requisitos
 
-- Python 3.x instalado
-- Um navegador Chromium (Chrome, Brave ou Edge)
+- Python 3.10+ instalado
+- Um navegador Chromium (Google Chrome, Microsoft Edge ou Brave)
 
 ---
 
 ## Configuração inicial
 
-> Estes passos são executados **uma única vez** ao configurar o projeto.
+> Executado uma única vez em cada computador.
 
 **1. Crie e ative o ambiente virtual**
 
@@ -34,72 +34,73 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-> **Nota:** não é necessário executar `playwright install chromium`, pois o script conecta diretamente ao Chrome, Brave ou Edge já instalado no computador via CDP.
+> **Nota:** não é necessário executar `playwright install chromium`, pois o assistente utiliza o Chrome, Edge ou Brave já instalado no computador.
 
 ---
 
 ## Uso
 
-> Estes passos são repetidos **a cada vez** que for executar a automação.
-
-**1. Abra o navegador com depuração remota habilitada**
-
-Execute **apenas um** dos comandos abaixo em um novo terminal PowerShell:
+### Opção 1 — Interface Gráfica (Recomendado)
 
 ```powershell
-# Google Chrome
-chrome.exe --remote-debugging-port=9222 --user-data-dir="$HOME\medicalsys_debug_profile"
-
-# Brave Browser
-& "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe" --remote-debugging-port=9222 --user-data-dir="$HOME\medicalsys_debug_profile"
-
-# Microsoft Edge
-& "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --remote-debugging-port=9222 --user-data-dir="$HOME\medicalsys_debug_profile"
+python gui_app.py
 ```
 
-> **Por que um perfil separado?** Navegadores Chromium não permitem depuração remota no perfil padrão enquanto ele já está em uso. O `--user-data-dir` cria um perfil isolado só para a automação.
+Para criar um atalho na Área de Trabalho do Windows **sem abrir terminal preto**, aponte o atalho para `launch_gui.pyw` usando `.venv\Scripts\pythonw.exe`.
 
-**2. No navegador aberto:** acesse o Medicalsys, faça login e navegue até a tela com a lista de pacientes.
+Na janela gráfica:
+1. Clique em **1. Abrir Navegador (Medicalsys)** (o navegador abre automaticamente no modo de depuração).
+2. Faça login no Medicalsys e abra a agenda/lista de pacientes.
+3. Clique em **2. Conectar e Ler Pacientes** para visualizar a prévia.
+4. Escolha o status de destino (ex.: **Aguardando** ou **Finalizado**) e clique em **3. Iniciar Alteração**.
 
-**3. Ative o ambiente virtual** (no terminal onde vai rodar o script)
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-**4. Execute o script**
+### Opção 2 — Modo Terminal (CLI legado — mantido integralmente)
 
 ```powershell
 python main.py
 ```
 
-O script irá:
-1. Conectar ao navegador aberto na porta `9222`
-2. Localizar a aba do Medicalsys automaticamente
-3. Exibir um menu para você escolher o status de destino
-4. Mostrar uma **prévia** com contagem de pacientes e pedir confirmação (`sim`)
-5. Processar e alterar os status, exibindo o resultado de cada paciente
-6. Exibir um **relatório final** com alterados, ignorados, falhas e itens para revisão manual
+---
+
+## Controle Remoto ("Botão Vermelho") e Atualização Automática (GitHub Privado)
+
+1. Crie ou utilize um repositório **privado** no GitHub contendo um arquivo `remote_control.json` (use [remote_control.example.json](remote_control.example.json) como modelo):
+
+```json
+{
+  "enabled": true,
+  "min_version": "1.1.0",
+  "latest_version": "1.1.0",
+  "update_ref": "main",
+  "message": "Sistema temporariamente desativado para manutenção. Entre em contato com o TI.",
+  "notice": "",
+  "blocked_machines": []
+}
+```
+
+2. Gere um **Fine-grained Personal Access Token (PAT)** no GitHub com permissão apenas de **`Contents: Read-only`** restrito somente a esse repositório.
+3. Na aba **Configurações** da interface gráfica, informe:
+   - **Repositório GitHub** (`usuario/repositorio`)
+   - **Token GitHub (Read-Only PAT)**
+   - Marque **Exigir validação remota** nos computadores do hospital.
+4. Para acionar o **botão vermelho** a qualquer momento (inclusive pelo celular no GitHub):
+   - **Desativar todos os PCs:** mude `"enabled"` para `false`.
+   - **Desativar apenas um PC específico:** adicione o `ID desta estação` na lista `"blocked_machines"`.
+   - **Forçar atualização:** suba `"min_version"` e `"latest_version"` para a nova versão.
 
 ---
 
-## Configurações (`config.py`)
+## Testes
 
-| Variável | Descrição | Padrão |
-|---|---|---|
-| `DEV_PREFIX` | Se definido (ex.: `"TESTE_"`), a automação **só opera em pacientes cujo nome comece com esse prefixo**. Para produção real, defina como `None`. | `None` |
-| `CLOSE_EXTRA_TABS` | Fecha automaticamente abas extras abertas pelo sistema (ex.: ficha de presença/impressão ao confirmar). | `True` |
-| `IGNORE_FINALIZED` | Ignora pacientes cujo status atual já seja `"Finalizado"` sem acusar erro. | `True` |
-| `MAX_CONSECUTIVE_FAILURES` | Número de falhas consecutivas que aciona parada de emergência. | `3` |
-| `DEFAULT_TIMEOUT_MS` | Timeout padrão para ações do Playwright (ms). | `10000` |
-| `CDP_CONNECT_TIMEOUT_MS` | Timeout para conectar ao navegador via CDP (ms). | `5000` |
-
-> **Importante:** para testes ou homologação, defina `DEV_PREFIX = "TESTE_"` em `medicalsys_automation/config.py` antes de rodar o script.
+```powershell
+python -m unittest discover -s tests -v
+```
 
 ---
 
-## Segurança
+## Segurança e Privacidade (LGPD)
 
-- A execução pode ser interrompida a qualquer momento com **Ctrl+C** — o script aguarda o paciente atual ser concluído e exibe um relatório parcial.
-- Pacientes com **nomes duplicados** (sem ID estável) e pacientes **não cadastrados** são marcados automaticamente para revisão manual e não são alterados.
-- Com `DEV_PREFIX` ativo, se qualquer paciente real estiver na lista, a operação é **abortada antes de qualquer alteração**.
+- Nenhum nome ou CPF de paciente é gravado em logs ou enviado ao controle remoto.
+- A execução pode ser interrompida com segurança a qualquer momento (botão **Parar com Segurança** na GUI ou **Ctrl+C** no CLI).
+- Pacientes com nomes duplicados (sem ID estável) e não cadastrados são separados automaticamente para revisão manual.
+- Configurações locais e tokens ficam salvos fora do repositório Git (`%LOCALAPPDATA%\MedicalsysAutomation\settings.json`).
