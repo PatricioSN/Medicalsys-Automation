@@ -27,7 +27,7 @@ pip install -r requirements.txt
 
 > Não é necessário executar `playwright install chromium`: o assistente utiliza o Chrome, Edge ou Brave já instalado no computador.
 
-### 2. Ativação do Controle Remoto Obrigatório e Auto-Update ("por baixo dos panos")
+### 2. Ativação do Controle Remoto Obrigatório e Auto-Update 
 
 O usuário final **não vê nem consegue alterar** o controle remoto na interface. Tudo é controlado por dois arquivos gerenciados apenas pelo TI:
 
