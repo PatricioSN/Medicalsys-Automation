@@ -1,70 +1,37 @@
 # Medicalsys-Automation
 
-Assistente de automação para o sistema Medicalsys, utilizando **Python**, **Playwright (CDP)** e **Interface Gráfica (CustomTkinter)**, com suporte a **atualização remota** e **controle remoto de acesso (botão vermelho)** via repositório privado no GitHub.
+Assistente de automação para o sistema Medicalsys, utilizando **Python**, **Playwright (CDP)** e **Interface Gráfica (CustomTkinter)**, com **atualização automática silenciosa** e **controle remoto obrigatório ("botão vermelho")** gerenciados pelo TI via repositório privado no GitHub.
 
 ---
 
-## Como funciona
+## Uso no Dia a Dia (Usuário do Hospital)
 
-O assistente abre (ou conecta-se a) um navegador Chromium via Chrome DevTools Protocol, localiza a aba do Medicalsys, lê os pacientes da tela atual, exibe uma **prévia detalhada com contagens** e executa a alteração de status com confirmação de persistência e proteção de privacidade (LGPD — sem nomes ou CPF nos logs).
+1. Abra o atalho **Assistente Medicalsys** (via `launch_gui.pyw`, sem abrir terminal).
+2. Clique em **Abrir Medicalsys**, faça seu login e abra a agenda/lista de pacientes.
+3. Clique em **Ler Pacientes da Tela**, escolha o status desejado (ex.: **Aguardando** ou **Finalizado**), confira o resumo e clique em **Atualizar Pacientes**.
+4. Caso queira ver os horários detalhados ou copiar o relatório, ative a chave **Exibir log operacional e relatório detalhado** na parte inferior da janela.
 
----
-
-## Pré-requisitos
-
-- Python 3.10+ instalado
-- Um navegador Chromium (Google Chrome, Microsoft Edge ou Brave)
+*(O modo terminal legado continua disponível via `python main.py`.)*
 
 ---
 
-## Configuração inicial
+## Guia de Implantação para o TI (Computadores do Hospital)
 
-> Executado uma única vez em cada computador.
-
-**1. Crie e ative o ambiente virtual**
+### 1. Instalação inicial no computador
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-```
-
-**2. Instale as dependências**
-
-```powershell
 pip install -r requirements.txt
 ```
 
-> **Nota:** não é necessário executar `playwright install chromium`, pois o assistente utiliza o Chrome, Edge ou Brave já instalado no computador.
+> Não é necessário executar `playwright install chromium`: o assistente utiliza o Chrome, Edge ou Brave já instalado no computador.
 
----
+### 2. Ativação do Controle Remoto Obrigatório e Auto-Update ("por baixo dos panos")
 
-## Uso
+O usuário final **não vê nem consegue alterar** o controle remoto na interface. Tudo é controlado por dois arquivos gerenciados apenas pelo TI:
 
-### Opção 1 — Interface Gráfica (Recomendado)
-
-```powershell
-python gui_app.py
-```
-
-Para criar um atalho na Área de Trabalho do Windows **sem abrir terminal preto**, aponte o atalho para `launch_gui.pyw` usando `.venv\Scripts\pythonw.exe`.
-
-Na janela gráfica:
-1. Clique em **1. Abrir Navegador (Medicalsys)** (o navegador abre automaticamente no modo de depuração).
-2. Faça login no Medicalsys e abra a agenda/lista de pacientes.
-3. Clique em **2. Conectar e Ler Pacientes** para visualizar a prévia.
-4. Escolha o status de destino (ex.: **Aguardando** ou **Finalizado**) e clique em **3. Iniciar Alteração**.
-
-### Opção 2 — Modo Terminal (CLI legado — mantido integralmente)
-
-```powershell
-python main.py
-```
-
----
-
-## Controle Remoto ("Botão Vermelho") e Atualização Automática (GitHub Privado)
-
-1. Crie ou utilize um repositório **privado** no GitHub contendo um arquivo `remote_control.json` (use [remote_control.example.json](remote_control.example.json) como modelo):
+1. **No repositório privado do GitHub**, mantenha o arquivo `remote_control.json` (modelo em [remote_control.example.json](remote_control.example.json)):
 
 ```json
 {
@@ -72,21 +39,32 @@ python main.py
   "min_version": "1.1.0",
   "latest_version": "1.1.0",
   "update_ref": "main",
-  "message": "Sistema temporariamente desativado para manutenção. Entre em contato com o TI.",
+  "message": "Sistema temporariamente desativado para manutenção. Avise o setor de TI.",
   "notice": "",
   "blocked_machines": []
 }
 ```
 
-2. Gere um **Fine-grained Personal Access Token (PAT)** no GitHub com permissão apenas de **`Contents: Read-only`** restrito somente a esse repositório.
-3. Na aba **Configurações** da interface gráfica, informe:
-   - **Repositório GitHub** (`usuario/repositorio`)
-   - **Token GitHub (Read-Only PAT)**
-   - Marque **Exigir validação remota** nos computadores do hospital.
-4. Para acionar o **botão vermelho** a qualquer momento (inclusive pelo celular no GitHub):
-   - **Desativar todos os PCs:** mude `"enabled"` para `false`.
-   - **Desativar apenas um PC específico:** adicione o `ID desta estação` na lista `"blocked_machines"`.
-   - **Forçar atualização:** suba `"min_version"` e `"latest_version"` para a nova versão.
+2. **Em cada computador do hospital**, copie [deploy_config.example.json](deploy_config.example.json) como `deploy_config.json` na pasta do programa (ou em `C:\ProgramData\MedicalsysAutomation\deploy_config.json` para que usuários comuns não alterem):
+
+```json
+{
+  "remote_repo": "seu-usuario/Medicalsys-Automation",
+  "remote_token": "github_pat_SEU_TOKEN_SOMENTE_LEITURA",
+  "remote_branch": "main",
+  "remote_control_path": "remote_control.json",
+  "enforce_remote_control": true,
+  "auto_update": true
+}
+```
+
+> Use um **Fine-grained Personal Access Token (PAT)** com permissão apenas de **`Contents: Read-only`** restrito ao repositório privado. O arquivo `deploy_config.json` está no `.gitignore` e nunca é sobrescrito durante atualizações.
+
+### Como operar remotamente (inclusive pelo celular no GitHub)
+- **Atualizar todos os PCs automaticamente:** suba o novo código com `APP_VERSION` incrementado em `config.py` e atualize `"latest_version"` em `remote_control.json`. Ao abrir o programa (ou antes de iniciar um lote), cada computador baixa a nova versão e reinicia sozinho — sem ação do usuário.
+- **Botão vermelho global (desativar todos os PCs):** mude `"enabled"` para `false`.
+- **Bloquear apenas um PC específico:** adicione o `Código deste computador` (visível em *Configurações*) na lista `"blocked_machines"`.
+- **Enviar um aviso no topo da tela:** preencha o campo `"notice"`.
 
 ---
 
@@ -101,6 +79,5 @@ python -m unittest discover -s tests -v
 ## Segurança e Privacidade (LGPD)
 
 - Nenhum nome ou CPF de paciente é gravado em logs ou enviado ao controle remoto.
-- A execução pode ser interrompida com segurança a qualquer momento (botão **Parar com Segurança** na GUI ou **Ctrl+C** no CLI).
-- Pacientes com nomes duplicados (sem ID estável) e não cadastrados são separados automaticamente para revisão manual.
-- Configurações locais e tokens ficam salvos fora do repositório Git (`%LOCALAPPDATA%\MedicalsysAutomation\settings.json`).
+- Configurações do usuário ficam em `%LOCALAPPDATA%\MedicalsysAutomation\settings.json`.
+- A atualização pode ser interrompida com segurança a qualquer momento (botão **Parar** na GUI ou **Ctrl+C** no CLI).
