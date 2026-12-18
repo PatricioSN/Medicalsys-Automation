@@ -1,6 +1,6 @@
 """Configurações globais e valores padrão da automação do Medicalsys."""
 
-# Versão atual do aplicativo (usada pelo verificador de atualização e controle remoto)
+# Versão atual do aplicativo
 APP_VERSION = "1.1.0"
 
 # Porta e endereço padrão do Chrome DevTools Protocol (CDP)

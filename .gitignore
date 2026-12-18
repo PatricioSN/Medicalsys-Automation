@@ -238,6 +238,6 @@ __marimo__/
 logs/
 reports/
 settings.json
-deploy_config.json
-remote_control.json
+runtime_env.json
+manifest.json
 *.local.json
