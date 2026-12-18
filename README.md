@@ -1,12 +1,12 @@
 # Medicalsys-Automation
 
-Assistente de automação para o sistema Medicalsys, utilizando **Python**, **Playwright (CDP)** e **Interface Gráfica (CustomTkinter)**, com **atualização automática silenciosa** e **controle remoto obrigatório ("botão vermelho")** gerenciados pelo TI via repositório privado no GitHub.
+Assistente de automação para o sistema Medicalsys, utilizando **Python**, **Playwright (CDP)** e **Interface Gráfica (CustomTkinter)**.
 
 ---
 
 ## Uso no Dia a Dia (Usuário do Hospital)
 
-1. Abra o atalho **Assistente Medicalsys** (via `launch_gui.pyw`, sem abrir terminal).
+1. Abra o atalho **Assistente Medicalsys** (`launch_gui.pyw`).
 2. Clique em **Abrir Medicalsys**, faça seu login e abra a agenda/lista de pacientes.
 3. Clique em **Ler Pacientes da Tela**, escolha o status desejado (ex.: **Aguardando** ou **Finalizado**), confira o resumo e clique em **Atualizar Pacientes**.
 4. Caso queira ver os horários detalhados ou copiar o relatório, ative a chave **Exibir log operacional e relatório detalhado** na parte inferior da janela.
